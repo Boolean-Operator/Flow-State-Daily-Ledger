@@ -272,6 +272,9 @@ Detailed behavior and unresolved product decisions are maintained in
 - Rolling 30-Day Radar and attention-window review.
 - Explainable deterministic surfacing and opt-in assistant recommendations.
 - Authentication and hosted PostgreSQL persistence.
+- Evaluate the isolated Kinde application and Neon PostgreSQL project described
+  in the durable product plan as the leading hosted-beta path; preserve
+  Resource Locator data and credentials until its retention decision is made.
 - Multi-device synchronization and deployment.
 - Carefully governed voice and assistant capabilities.
 - Read-only Jira observation followed, if separately approved, by confirmed and

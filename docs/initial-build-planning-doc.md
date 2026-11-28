@@ -276,7 +276,16 @@ After the workflow produces a viable v0.1:
 
 - Add authentication.
 - Replace JSON-file persistence with a hosted PostgreSQL database.
-- Evaluate authentication, database, and hosting providers at that time. Clerk and Neon are familiar reference options, not predetermined choices.
+- Use Kinde and Neon as the leading hosted-beta candidates because the existing
+  provider accounts and their free tiers can support a separate FSDL
+  application and PostgreSQL project. This is a preferred evaluation path, not
+  a permanent vendor commitment.
+- Provision FSDL with its own Kinde application, Neon project, database schema,
+  credentials, and deployment secrets. Do not reuse the dormant Resource
+  Locator application, database, schema, records, or secrets for FSDL.
+- Inventory Resource Locator's existing Kinde and Neon resources read-only and
+  make an explicit export and retention decision before archiving or deleting
+  any of them.
 - Deploy a hosted browser application.
 - Make the same ledger available from the MacBook, Linux desktop, and Android phone.
 - Address synchronization behavior before adding offline editing.
@@ -285,6 +294,8 @@ After the workflow produces a viable v0.1:
 
 - Keep the application on free service tiers while usage and reliability requirements permit.
 - Prefer services with a practical free tier for a single-user application.
+- Recheck current free-tier limits and account terms before provisioning; do not
+  treat present allowances as a permanent product dependency.
 - Keep the FSDL domain model and business rules independent of any authentication, database, hosting, or AI vendor.
 - Prefer standard, portable technologies such as PostgreSQL and ordinary web authentication protocols where practical.
 - Reject services or architectures that make practical export, migration, or permanent deletion dependent on remaining with a particular vendor.
