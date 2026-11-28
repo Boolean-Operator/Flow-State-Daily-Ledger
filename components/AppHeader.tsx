@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Settings } from "lucide-react";
 
 export default function AppHeader() {
   const pathname = usePathname();
@@ -9,10 +10,11 @@ export default function AppHeader() {
   const planIsActive =
     pathname === "/collections" || pathname.startsWith("/lists/");
   const helpIsActive = pathname === "/help";
+  const settingsIsActive = pathname === "/settings";
 
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/85 backdrop-blur">
-      <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+      <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
         <Link
           href="/"
           aria-label="Flow-State Daily Ledger home"
@@ -71,6 +73,19 @@ export default function AppHeader() {
             }`}
           >
             Help
+          </Link>
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            aria-current={settingsIsActive ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-sm font-semibold transition hover:bg-slate-100 hover:text-slate-950 sm:px-2.5 ${
+              settingsIsActive
+                ? "border-slate-300 bg-slate-50 text-slate-950 shadow-sm"
+                : "border-transparent text-slate-600"
+            }`}
+          >
+            <Settings className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Settings</span>
           </Link>
         </nav>
       </div>

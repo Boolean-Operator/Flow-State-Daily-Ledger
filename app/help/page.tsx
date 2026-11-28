@@ -27,9 +27,9 @@ const standupQuestions = [
       "One concise primary point is ideal. Add optional supporting detail only when it helps explain the result, progress, or blocker.",
   },
   {
-    question: "Why is Standup hidden on weekends?",
+    question: "Why is Standup hidden on some dates?",
     answer:
-      "Saturday and Sunday ledgers keep their Work and Personal sections but omit the Standup presentation. Weekend rollover and task history continue to work normally.",
+      "Weekends are non-working by default, and a date may also be marked Holiday, PTO / vacation, or Day off. Those ledgers keep Work and Personal but omit Standup. Any unpresented recap moves to the next eligible workday rather than being discarded. A weekend can be marked as a Workday override when needed.",
   },
   {
     question: "Is completing standup the same as wrapping up the day?",
@@ -50,6 +50,26 @@ const planningQuestions = [
       "Inbox is a temporary home for tasks that have not yet been classified as Work or Personal or assigned to a project.",
   },
   {
+    question: "What is Weekly Radar?",
+    answer:
+      "Weekly Radar is a near-term shortlist for work that deserves attention soon. You can add items manually, and active items with a Target date in the current Monday-through-Sunday week appear automatically with a Due this week indicator. Dated items appear first in earliest-date order; undated manually added items retain manual ordering. Radar never copies the task: the same canonical record remains in its planning list or project.",
+  },
+  {
+    question: "How do I plan holidays and days off in advance?",
+    answer:
+      "Open the Calendar at the top of Plan and switch between Month and Week. Monday through Friday are workdays by default, weekends are off, and recognized U.S. holidays such as Thanksgiving, Independence Day, and Christmas are marked automatically. Select any date to add PTO, another Day off or Holiday, or an unusual Workday. Employer-specific observed days can be entered manually. The same schedule controls whether Standup appears and where an unpresented recap moves.",
+  },
+  {
+    question: "How do Weekly Radar and Today work together?",
+    answer:
+      "Use the target button on an active planning or project task to add it manually. From Radar, add it to today's Work or Personal section. Once it is on Today, it is hidden from the active Radar so the shortlist stays focused. Its manual pin or due-this-week eligibility is preserved, so it can reappear if removed from Today and still qualifies.",
+  },
+  {
+    question: "How are tasks ordered inside projects?",
+    answer:
+      "Active project tasks are ordered automatically: overdue and today items first, then Priority 1 through 5, then the earliest upcoming Target date. Existing order breaks ties. Planning lists remain manually ordered.",
+  },
+  {
     question: "How do I move items between planning lists or projects?",
     answer:
       "Open the source list or project, choose Select items, select the tasks, choose a destination under Move to, and confirm Move selected.",
@@ -57,7 +77,7 @@ const planningQuestions = [
   {
     question: "What is the difference between Archive and Delete?",
     answer:
-      "Archive removes a task from active planning views while retaining its record. Use the archive button on the task for the normal cleanup path; a brief notice offers Undo. Permanent deletion is available only through Select items, followed by Delete and an irreversible-action confirmation.",
+      "Archive removes a task from active planning views while retaining its record. Use the Archived items panel at the bottom of Plan to review or restore it. Permanent deletion is available there or through Select items and always requires an irreversible-action confirmation. Archived items are retained records, not automatically counted as completed work.",
   },
   {
     question: "Where does Add a task save new items?",
@@ -105,7 +125,7 @@ function QuestionGroup({
 
 export default function HelpPage() {
   return (
-    <main className="mx-auto min-h-screen max-w-3xl space-y-8 px-4 py-5 sm:px-6 sm:py-6">
+    <main className="mx-auto min-h-screen max-w-4xl space-y-8 px-4 py-5 sm:px-6 sm:py-6">
       <header className="px-1 sm:px-2">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">
           Help

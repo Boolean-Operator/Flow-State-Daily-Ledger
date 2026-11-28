@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import * as dal from "./data";
 import {
+  AppSettings,
+  CalendarExceptionKind,
   DailySection,
   StandupItem,
   TaskArea,
@@ -18,9 +20,41 @@ function revalidateCollection(collectionId?: string) {
   if (collectionId) revalidatePath(`/lists/${collectionId}`);
 }
 
+function revalidateWeeklyRadar(collectionId?: string) {
+  revalidatePath("/");
+  revalidatePath("/collections");
+  if (collectionId) revalidatePath(`/lists/${collectionId}`);
+}
+
 function revalidateDailyLedger() {
   revalidatePath("/");
   revalidatePath("/collections");
+}
+
+export async function updateAppSettingsAction(
+  settings: AppSettings,
+): Promise<AppSettings> {
+  const validated = await dal.updateAppSettings(settings);
+  revalidatePath("/");
+  revalidatePath("/collections");
+  revalidatePath("/settings");
+  return validated;
+}
+
+export async function setCalendarExceptionAction(
+  date: string,
+  kind: CalendarExceptionKind,
+  label: string | null,
+) {
+  const day = await dal.setCalendarException(date, kind, label);
+  revalidateDailyLedger();
+  return day;
+}
+
+export async function clearCalendarExceptionAction(date: string) {
+  const day = await dal.clearCalendarException(date);
+  revalidateDailyLedger();
+  return day;
 }
 
 export async function createProjectAction(
@@ -127,6 +161,33 @@ export async function reorderTasksAction(
 ) {
   await dal.reorderTasks(collectionId, taskIds);
   revalidateCollection(collectionId);
+}
+
+export async function addTaskToWeeklyRadarAction(
+  taskId: string,
+  collectionId?: string,
+) {
+  const entry = await dal.addTaskToWeeklyRadar(taskId);
+  revalidateWeeklyRadar(collectionId);
+  return entry;
+}
+
+export async function removeTaskFromWeeklyRadarAction(taskId: string) {
+  await dal.removeTaskFromWeeklyRadar(taskId);
+  revalidateWeeklyRadar();
+}
+
+export async function reorderWeeklyRadarAction(entryIds: string[]) {
+  await dal.reorderWeeklyRadar(entryIds);
+  revalidateWeeklyRadar();
+}
+
+export async function addWeeklyRadarTaskToActiveLedgerAction(
+  taskId: string,
+  section: DailySection,
+) {
+  await dal.addWeeklyRadarTaskToActiveLedger(taskId, section);
+  revalidateWeeklyRadar();
 }
 
 export async function createDailyTaskAction(

@@ -2,10 +2,14 @@
 "use client";
 
 import { Task } from "@/lib/types";
-import { archiveTasksAction, updateTaskAction } from "@/lib/actions";
-import { useState } from "react";
+import {
+  addTaskToWeeklyRadarAction,
+  archiveTasksAction,
+  updateTaskAction,
+} from "@/lib/actions";
+import { useId, useState, useTransition } from "react";
 import { Button } from "./ui/button";
-import { Archive, Pencil } from "lucide-react";
+import { Archive, Pencil, Target } from "lucide-react";
 
 export default function TodoItem({
   collectionId,
@@ -14,6 +18,8 @@ export default function TodoItem({
   selected = false,
   onSelectedChange,
   onArchived,
+  onWeeklyRadar = false,
+  onWeeklyRadarManually = false,
 }: {
   collectionId: string;
   task: Task;
@@ -21,6 +27,8 @@ export default function TodoItem({
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
   onArchived?: (task: Task) => void;
+  onWeeklyRadar?: boolean;
+  onWeeklyRadarManually?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(task.title);
@@ -28,6 +36,17 @@ export default function TodoItem({
   const [priority, setPriority] = useState<number | undefined>(
     task.priority ?? undefined,
   );
+  const [radarAddedManually, setRadarAddedManually] = useState(
+    onWeeklyRadarManually,
+  );
+  const [radarError, setRadarError] = useState<string | null>(null);
+  const [isRadarPending, startRadarTransition] = useTransition();
+  const radarTooltipId = useId();
+  const radarTooltipText = radarAddedManually
+    ? "On Weekly Radar"
+    : onWeeklyRadar
+      ? "Keep on Weekly Radar"
+      : "Add to Weekly Radar";
 
   async function save() {
     await updateTaskAction(collectionId, task.id, {
@@ -47,6 +66,22 @@ export default function TodoItem({
   async function archive() {
     await archiveTasksAction(collectionId, [task.id]);
     onArchived?.(task);
+  }
+
+  function addToWeeklyRadar() {
+    setRadarError(null);
+    startRadarTransition(async () => {
+      try {
+        await addTaskToWeeklyRadarAction(task.id, collectionId);
+        setRadarAddedManually(true);
+      } catch (caughtError) {
+        setRadarError(
+          caughtError instanceof Error
+            ? caughtError.message
+            : "The task could not be added to Weekly Radar.",
+        );
+      }
+    });
   }
 
   if (editing) {
@@ -141,6 +176,38 @@ export default function TodoItem({
 
         {!selectionMode && (
           <div className="flex shrink-0 items-center gap-1">
+            {(task.status === "OPEN" || task.status === "IN_PROGRESS") && (
+              <span className="group/radar relative inline-flex">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className={
+                    onWeeklyRadar || radarAddedManually
+                      ? "bg-blue-50 text-blue-700"
+                      : "bg-white text-slate-500 hover:bg-blue-600 hover:text-white"
+                  }
+                  onClick={addToWeeklyRadar}
+                  disabled={radarAddedManually || isRadarPending}
+                  aria-label={
+                    radarAddedManually
+                      ? `${task.title} is on Weekly Radar`
+                      : onWeeklyRadar
+                        ? `Keep ${task.title} on Weekly Radar after this week`
+                      : `Add ${task.title} to Weekly Radar`
+                  }
+                  aria-describedby={radarTooltipId}
+                >
+                  <Target />
+                </Button>
+                <span
+                  id={radarTooltipId}
+                  role="tooltip"
+                  className="pointer-events-none absolute right-0 bottom-full z-20 mb-2 w-max max-w-48 rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover/radar:opacity-100 group-focus-within/radar:opacity-100"
+                >
+                  {radarTooltipText}
+                </span>
+              </span>
+            )}
             <Button
               variant="outline"
               size="icon-sm"
@@ -164,6 +231,11 @@ export default function TodoItem({
           </div>
         )}
       </div>
+      {radarError && (
+        <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+          {radarError}
+        </p>
+      )}
     </div>
   );
 }

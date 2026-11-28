@@ -15,6 +15,7 @@ import {
 import TodoItem from "./TodoItem";
 import TodoForm from "./TodoForm";
 import { Button } from "./ui/button";
+import ConfirmDialog from "./ui/confirm-dialog";
 import {
   DragDropContext,
   Droppable,
@@ -35,6 +36,9 @@ function SortableTaskGroup({
   selectedIds,
   onSelectedChange,
   onArchived,
+  weeklyRadarTaskIds,
+  manuallyAddedRadarTaskIds,
+  canReorder,
 }: {
   tasks: Task[];
   droppableId: string;
@@ -43,6 +47,9 @@ function SortableTaskGroup({
   selectedIds: Set<string>;
   onSelectedChange: (taskId: string, selected: boolean) => void;
   onArchived: (task: Task) => void;
+  weeklyRadarTaskIds: Set<string>;
+  manuallyAddedRadarTaskIds: Set<string>;
+  canReorder: boolean;
 }) {
   return (
     <Droppable droppableId={droppableId}>
@@ -57,7 +64,7 @@ function SortableTaskGroup({
               key={task.id}
               draggableId={task.id}
               index={index}
-              isDragDisabled={selectionMode}
+              isDragDisabled={selectionMode || !canReorder}
             >
               {(draggable) => (
                 <li
@@ -74,6 +81,10 @@ function SortableTaskGroup({
                       onSelectedChange(task.id, selected)
                     }
                     onArchived={onArchived}
+                    onWeeklyRadar={weeklyRadarTaskIds.has(task.id)}
+                    onWeeklyRadarManually={manuallyAddedRadarTaskIds.has(
+                      task.id,
+                    )}
                   />
                 </li>
               )}
@@ -89,14 +100,18 @@ function SortableTaskGroup({
 export default function TodoList({
   collection,
   destinations,
+  weeklyRadarTaskIds,
+  manuallyAddedRadarTaskIds,
 }: {
   collection: TaskCollection;
   destinations: CollectionDestination[];
+  weeklyRadarTaskIds: string[];
+  manuallyAddedRadarTaskIds: string[];
 }) {
-  const tasks = [...collection.tasks].sort(
-    (a, b) => a.sortOrder - b.sortOrder,
+  const tasks = [...collection.tasks];
+  const openTasks = tasks.filter(
+    (task) => task.status === "OPEN" || task.status === "IN_PROGRESS",
   );
-  const openTasks = tasks.filter((task) => task.status === "OPEN");
   const completedTasks = tasks.filter((task) => task.status === "COMPLETED");
   const [selectionMode, setSelectionMode] = useState(false);
   const [completedExpanded, setCompletedExpanded] = useState(false);
@@ -108,6 +123,9 @@ export default function TodoList({
     taskIds: string[];
     message: string;
   } | null>(null);
+  const [deleteCandidateIds, setDeleteCandidateIds] = useState<string[] | null>(
+    null,
+  );
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -123,6 +141,8 @@ export default function TodoList({
     (destination) => destination.id !== collection.id,
   );
   const allSelected = tasks.length > 0 && selectedIds.size === tasks.length;
+  const weeklyRadarTaskIdSet = new Set(weeklyRadarTaskIds);
+  const manuallyAddedRadarTaskIdSet = new Set(manuallyAddedRadarTaskIds);
 
   function leaveSelectionMode() {
     setSelectionMode(false);
@@ -149,6 +169,7 @@ export default function TodoList({
   }
 
   async function onDragEnd(result: DropResult) {
+    if (!collection.isSystem) return;
     if (
       !result.destination ||
       result.source.droppableId !== result.destination.droppableId
@@ -236,15 +257,14 @@ export default function TodoList({
 
   function deleteSelected() {
     if (selectedTaskIds.length === 0) return;
-    const itemLabel = selectedTaskIds.length === 1 ? "item" : "items";
-    if (
-      !window.confirm(
-        `Permanently delete ${selectedTaskIds.length} ${itemLabel}? This cannot be undone and also removes their Daily Ledger and Radar placements.`,
-      )
-    ) {
-      return;
-    }
-    runBulkAction(() => deleteTasksAction(collection.id, selectedTaskIds));
+    setDeleteCandidateIds([...selectedTaskIds]);
+  }
+
+  function confirmDeleteSelected() {
+    if (!deleteCandidateIds) return;
+    const taskIds = deleteCandidateIds;
+    setDeleteCandidateIds(null);
+    runBulkAction(() => deleteTasksAction(collection.id, taskIds));
   }
 
   return (
@@ -255,7 +275,9 @@ export default function TodoList({
         <p className="text-xs text-slate-500">
           {selectionMode
             ? "Blue checkboxes select items; completion is paused."
-            : "Green checkboxes mark complete; drag items to reorder."}
+            : collection.isSystem
+              ? "Green checkboxes mark complete; drag items to reorder."
+              : "Green checkboxes mark complete; project items are ordered automatically."}
         </p>
         <Button
           type="button"
@@ -389,6 +411,9 @@ export default function TodoList({
           selectedIds={selectedIds}
           onSelectedChange={setTaskSelected}
           onArchived={showTaskArchived}
+          weeklyRadarTaskIds={weeklyRadarTaskIdSet}
+          manuallyAddedRadarTaskIds={manuallyAddedRadarTaskIdSet}
+          canReorder={collection.isSystem}
         />
 
         {openTasks.length === 0 && (
@@ -433,6 +458,9 @@ export default function TodoList({
                   selectedIds={selectedIds}
                   onSelectedChange={setTaskSelected}
                   onArchived={showTaskArchived}
+                  weeklyRadarTaskIds={weeklyRadarTaskIdSet}
+                  manuallyAddedRadarTaskIds={manuallyAddedRadarTaskIdSet}
+                  canReorder={collection.isSystem}
                 />
               </div>
             )}
@@ -456,6 +484,18 @@ export default function TodoList({
           </button>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteCandidateIds !== null}
+        title={`Permanently delete ${deleteCandidateIds?.length ?? 0} ${
+          deleteCandidateIds?.length === 1 ? "item" : "items"
+        }?`}
+        description="The selected items and their Daily Ledger and Radar placements will be permanently deleted. This cannot be undone."
+        confirmLabel="Delete permanently"
+        disabled={isPending}
+        onCancel={() => setDeleteCandidateIds(null)}
+        onConfirm={confirmDeleteSelected}
+      />
     </section>
   );
 }

@@ -4,7 +4,10 @@ import { FormEvent, useEffect, useState, useTransition } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
+  CalendarDays,
   CalendarCheck2,
+  CheckCircle2,
   ChevronDown,
   Inbox,
   Pencil,
@@ -17,6 +20,7 @@ import WrapUpFlow from "@/components/daily/WrapUpFlow";
 import {
   addStandupItemAction,
   addTaskToDailyLedgerAction,
+  clearCalendarExceptionAction,
   createDailyTaskAction,
   deleteStandupItemAction,
   moveDailyEntryAction,
@@ -25,17 +29,20 @@ import {
   reorderStandupItemsAction,
   restoreStandupItemAction,
   setDailyTaskCompletedAction,
+  setCalendarExceptionAction,
   updateDailyTaskTitleAction,
   updateStandupItemAction,
 } from "@/lib/actions";
 import {
   AvailableTaskView,
+  CalendarDayStatus,
+  CalendarExceptionKind,
   DailyLedgerView,
   DailySection,
   DailyTaskView,
   StandupItem,
 } from "@/lib/types";
-import { formatLedgerDate, isWeekendDateKey } from "@/lib/dates";
+import { formatLedgerDate } from "@/lib/dates";
 
 const sectionStyles = {
   WORK: {
@@ -58,6 +65,131 @@ const sectionStyles = {
 // and user profiles are introduced.
 const DEFAULT_WRAP_UP_HOUR = 18;
 const DISMISSED_WRAP_UP_PROMPT_KEY = "fsdl:dismissed-wrap-up-prompt-ledger";
+
+const calendarKindLabels: Record<CalendarExceptionKind, string> = {
+  HOLIDAY: "Holiday",
+  PTO: "PTO / vacation",
+  DAY_OFF: "Day off",
+  WORKDAY: "Workday override",
+};
+
+function DayScheduleControl({ day }: { day: CalendarDayStatus }) {
+  const [expanded, setExpanded] = useState(false);
+  const [kind, setKind] = useState<CalendarExceptionKind | "DEFAULT">(
+    day.exception?.kind ?? "DEFAULT",
+  );
+  const [label, setLabel] = useState(day.exception?.label ?? "");
+  const [isPending, startTransition] = useTransition();
+
+  const statusLabel = day.exception
+    ? calendarKindLabels[day.exception.kind]
+    : day.holidayLabel
+      ? day.holidayLabel
+    : day.isDefaultWeekend
+      ? "Weekend"
+      : "Workday";
+
+  function save() {
+    startTransition(async () => {
+      if (kind === "DEFAULT") {
+        await clearCalendarExceptionAction(day.date);
+      } else {
+        await setCalendarExceptionAction(day.date, kind, label || null);
+      }
+      setExpanded(false);
+    });
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+      >
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <CalendarDays className="size-4 text-slate-500" />
+          Day schedule
+        </span>
+        <span
+          className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+            day.isWorkday
+              ? "bg-blue-50 text-blue-700"
+              : "bg-slate-100 text-slate-700"
+          }`}
+        >
+          {day.exception?.label ?? statusLabel}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="space-y-3 border-t border-slate-200 p-4">
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600">
+              Schedule for this date
+            </span>
+            <select
+              value={kind}
+              onChange={(event) =>
+                setKind(
+                  event.target.value as CalendarExceptionKind | "DEFAULT",
+                )
+              }
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            >
+              <option value="DEFAULT">
+                {day.holidayLabel
+                  ? `Use holiday default (${day.holidayLabel})`
+                  : "Use normal weekly schedule"}
+              </option>
+              <option value="HOLIDAY">Holiday</option>
+              <option value="PTO">PTO / vacation</option>
+              <option value="DAY_OFF">Day off</option>
+              <option value="WORKDAY">Treat as a workday</option>
+            </select>
+          </label>
+
+          {kind !== "DEFAULT" && (
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-600">
+                Optional label
+              </span>
+              <input
+                value={label}
+                onChange={(event) => setLabel(event.target.value)}
+                placeholder="Example: Thanksgiving"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+              />
+            </label>
+          )}
+
+          <p className="text-xs leading-5 text-slate-500">
+            Non-working dates keep Work and Personal available but move any
+            unpresented Standup recap to the next workday.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={save}
+              className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {isPending ? "Saving…" : "Save schedule"}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 function DailyTaskRow({
   item,
@@ -192,7 +324,7 @@ function DailyTaskRow({
             }
             className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
-            <RotateCcw className="size-4" />
+            <ArrowUpRight className="size-4" />
           </button>
           <button
             type="button"
@@ -395,9 +527,11 @@ function StandupItemRow({
 function StandupSection({
   ledgerId,
   items,
+  onWrapUp,
 }: {
   ledgerId: string;
   items: StandupItem[];
+  onWrapUp?: () => void;
 }) {
   const [content, setContent] = useState("");
   const [expanded, setExpanded] = useState(true);
@@ -481,29 +615,44 @@ function StandupSection({
 
   return (
     <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 text-left"
-      >
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-700">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+        >
+          <p className="truncate text-xs font-bold uppercase tracking-[0.16em] text-amber-700">
             Yesterday Review / Standup Items
           </p>
-
-        </div>
-        <span className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
-            {items.length} items
-          </span>
+        </button>
+        {onWrapUp && (
+          <button
+            type="button"
+            onClick={onWrapUp}
+            className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-white/80 px-2.5 text-xs font-bold text-amber-900 shadow-sm transition hover:border-amber-500 hover:bg-amber-100 hover:text-amber-950 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+          >
+            <CalendarCheck2 className="size-3.5" />
+            Wrap up
+          </button>
+        )}
+        <span className="hidden shrink-0 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 sm:inline-flex">
+          {items.length} items
+        </span>
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse standup items" : "Expand standup items"}
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-amber-700 transition hover:bg-amber-100"
+        >
           <ChevronDown
-            className={`size-4 text-amber-700 transition-transform ${
+            className={`size-4 transition-transform ${
               expanded ? "rotate-180" : ""
             }`}
           />
-        </span>
-      </button>
+        </button>
+      </div>
 
       {expanded && (
         <>
@@ -587,10 +736,12 @@ function StandupSection({
 export default function DailyLedgerPage({
   ledger,
   availableTasks,
+  calendarDay,
   todayDate,
 }: {
   ledger: DailyLedgerView;
   availableTasks: AvailableTaskView[];
+  calendarDay: CalendarDayStatus;
   todayDate: string;
 }) {
   const [title, setTitle] = useState("");
@@ -602,7 +753,8 @@ export default function DailyLedgerPage({
   const [showEveningWrapUpPrompt, setShowEveningWrapUpPrompt] = useState(false);
   const [isPending, startTransition] = useTransition();
   const isRecovery = ledger.ledger.date < todayDate;
-  const isWeekend = isWeekendDateKey(ledger.ledger.date);
+  const isFuture = ledger.ledger.date > todayDate;
+  const isStandupDay = calendarDay.isWorkday;
 
   useEffect(() => {
     function updateEveningPrompt() {
@@ -610,7 +762,8 @@ export default function DailyLedgerPage({
         DISMISSED_WRAP_UP_PROMPT_KEY,
       );
       setShowEveningWrapUpPrompt(
-        new Date().getHours() >= DEFAULT_WRAP_UP_HOUR &&
+        !isFuture &&
+          new Date().getHours() >= DEFAULT_WRAP_UP_HOUR &&
           dismissedLedgerId !== ledger.ledger.id,
       );
     }
@@ -618,7 +771,7 @@ export default function DailyLedgerPage({
     updateEveningPrompt();
     const intervalId = window.setInterval(updateEveningPrompt, 60_000);
     return () => window.clearInterval(intervalId);
-  }, [ledger.ledger.id]);
+  }, [isFuture, ledger.ledger.id]);
 
   function dismissEveningWrapUpPrompt() {
     window.localStorage.setItem(
@@ -673,6 +826,24 @@ export default function DailyLedgerPage({
 
   return (
     <div className="space-y-5">
+      {isFuture && (
+        <section
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm"
+        >
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <CheckCircle2 className="size-4" />
+          </span>
+          <div>
+            <p className="font-bold text-emerald-950">Today is wrapped up</p>
+            <p className="mt-1 text-sm leading-5 text-emerald-800">
+              Your next ledger is ready for {formatLedgerDate(ledger.ledger.date)}.
+              You can adjust it now, but it cannot be wrapped up before that date.
+            </p>
+          </div>
+        </section>
+      )}
+
       {isRecovery && (
         <section className="rounded-xl border border-orange-300 bg-orange-50 p-4 shadow-sm">
           <div className="flex items-start gap-3">
@@ -701,7 +872,9 @@ export default function DailyLedgerPage({
         </section>
       )}
 
-      {!isRecovery && showEveningWrapUpPrompt && (
+      <DayScheduleControl day={calendarDay} />
+
+      {!isRecovery && !isFuture && showEveningWrapUpPrompt && (
         <section className="relative rounded-xl border border-indigo-200 bg-indigo-50 p-4 pr-12 shadow-sm">
           <button
             type="button"
@@ -731,21 +904,24 @@ export default function DailyLedgerPage({
         </section>
       )}
 
-      {!isWeekend && (
+      {isStandupDay && (
         <StandupSection
           ledgerId={ledger.ledger.id}
           items={ledger.standupItems}
+          onWrapUp={
+            isRecovery || isFuture ? undefined : () => setWrappingUp(true)
+          }
         />
       )}
 
-      {!isRecovery && (
+      {!isRecovery && !isFuture && !isStandupDay && (
         <div className="flex justify-end">
           <button
             type="button"
             onClick={() => setWrappingUp(true)}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50"
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50"
           >
-            <CalendarCheck2 className="size-4" />
+            <CalendarCheck2 className="size-3.5" />
             Wrap up day
           </button>
         </div>

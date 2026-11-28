@@ -68,6 +68,8 @@ The user must be able to leave the flow before confirmation without partially cl
 
 After required closure, the flow may offer optional preparation without withholding or relocking the new ledger.
 
+When on-time wrap-up prepares a future-dated ledger, the interface should clearly identify it as the next ledger and show that today has been wrapped up. The prepared ledger remains editable for optional planning, but wrap-up prompts and actions remain unavailable until its calendar date arrives. The data layer must also reject attempts to wrap a future-dated ledger.
+
 ## Disposition Rules
 
 ### Completed
@@ -113,9 +115,13 @@ Confirmation should perform the entire rollover atomically from the user's persp
 
 Repeating the confirmation request must not duplicate next-day placements or standup items.
 
-During an on-time evening wrap-up, the next ledger will normally be dated for the next calendar day. During morning recovery, it should be dated for the current day rather than creating ledgers for every skipped date. Skipping weekends or choosing the next configured workday remains an explicit product decision rather than an implicit rule.
+During an on-time evening wrap-up, the next ledger is dated for the next calendar day. During morning recovery, it is dated for the current day rather than creating ledgers for every skipped date. Calendar-day ledgers remain available because Personal planning and optional Work may still happen on non-working dates.
 
-Weekend ledgers remain available for Work and Personal planning, but omit the Standup section from the Daily Ledger. This is a presentation rule only: rollover dates, generated standup records, missed-day recovery, and weekday standup editing behavior remain unchanged.
+Monday through Friday form the default workweek and weekends are non-working by default. Recognized U.S. federal holiday dates are also non-working defaults, including both fixed dates and rule-based dates such as Thanksgiving. Automatic holidays use the actual holiday date; employer-specific observed weekdays remain explicit manual entries. A persisted date exception may mark another Holiday, PTO / vacation, Day off, or a Workday override, and an explicit Workday may override any default. Non-working ledgers keep Work and Personal planning but omit the Standup presentation. Unpresented Standup records target the next eligible workday instead of being hidden or discarded on the skipped date. Changing a date to non-working explicitly reschedules that date's unpresented recap; clearing an exception does not silently move a recap backward.
+
+The Plan calendar exposes this shared workday schedule in both monthly and weekly views so upcoming exceptions can be recorded before the affected day. This first calendar surface edits workday status only; task placement and external calendar events remain later planning capabilities.
+
+The same workday calendar owns reusable next-workday and workday-addition calculations for later Target and review-date assistance. Hard due dates remain external facts and must never be silently shifted by a calendar exception.
 
 ## Optional Preparation After Closure
 
@@ -159,14 +165,17 @@ The first version should not include a routine **Skip** action. A future explici
 
 ## Weekly Radar in Daily Planning
 
-Weekly Radar is a manually curated, persistent shortlist that bridges Back Burner and projects into daily planning. It is a view or placement of canonical tasks, not an independent copy of them.
+Weekly Radar is a near-term shortlist that bridges Back Burner and projects into daily planning. Manual membership is persistent, while a deterministic due-this-week rule also surfaces active tasks whose Target date falls within the current Monday-through-Sunday week. It is a view or placement of canonical tasks, not an independent copy of them.
 
 - A task may be added to Weekly Radar from the Back Burner/project browser.
+- An active task with a Target date in the current week appears automatically with a visible reason.
+- A rule-surfaced task leaves automatically when its Target date moves outside that week, unless it also has manual Radar membership.
+- Radar items with a planning date are ordered earliest first, with priority and existing Radar order breaking ties. Undated manually added items follow and retain manual ordering.
 - A Radar task may be added directly to the Work or Personal section of the active ledger.
 - Daily Ledger placement and Weekly Radar membership are separate decisions.
-- A task placed on today's ledger may remain visible in Weekly Radar with a **Today** indicator.
+- A task placed on today's ledger is hidden from the active Radar view while its independent manual or rule-based Radar membership is preserved. It may reappear if removed from Today and still eligible.
 - Completing or canceling a task removes it from the active Radar view.
-- The first version should not automatically promote aged or due tasks into Weekly Radar.
+- Aged tasks are not automatically promoted into Weekly Radar.
 
 The Daily Ledger should make task selection easier than a single long dropdown. The initial direction is a searchable, project-grouped browser with direct actions for Work, Personal, and Weekly Radar. Unfinished tasks from the most recently closed or recoverable ledger should be identified as recent carryover rather than presented as anonymous Back Burner items.
 
@@ -239,8 +248,13 @@ The wrap-up experience should be mobile-first and optimized for a short end-of-d
 - If the active ledger is from a previous date, show a persistent recovery state rather than silently switching dates.
 - Keep quick capture near the top of the normal Daily Ledger, but collapse it to a compact **Add a task…** control when idle.
 - Hide Daily Ledger quick capture during the required wrap-up checklist and restore it during optional preparation after closure.
-- Keep a compact **Wrap up day** action between Standup and quick capture throughout the day. During the local-only beta, surface a separate prominent notification above Standup at 6:00 PM in the device's local time without automatically closing the ledger. Allow the user to dismiss that notification for the current ledger while keeping the regular wrap-up action available; the notification becomes eligible again on the next ledger.
-- When user accounts and Settings are introduced, replace the beta default with the user's preferred wrap-up time and account timezone. This preference controls the in-app prompt; notification permission remains a separate, explicit setting.
+- Keep a compact **Wrap up** action in the Standup section heading on weekdays so daily closure remains available without consuming a separate content row. On weekend ledgers, where Standup is hidden, show a compact **Wrap up day** action above quick capture. During the local-only beta, surface a separate prominent notification above Standup at 6:00 PM in the device's local time without automatically closing the ledger. Allow the user to dismiss that notification for the current ledger while keeping the regular wrap-up action available; the notification becomes eligible again on the next ledger.
+- Replace the beta default with the user's preferred wrap-up time and timezone
+  when the local Settings foundation is implemented; an account profile may
+  later synchronize those fields. This preference controls the in-app prompt,
+  while notification delivery and permission remain separate settings. Detailed
+  ownership is defined in
+  [Application Settings Planning](./application-settings-planning.md).
 
 The normal Daily Ledger should clearly indicate when it is closed and should not allow further task mutations without a future, explicit reopen capability. Unified components, custom tooltip behavior, and other design-system work are intentionally tracked in [Stage Two Notes](./stage-two-notes.md) rather than in this feature plan.
 
@@ -292,15 +306,18 @@ Slices 1 through 4 form the implemented beta workflow. The remaining planning, r
 - Only one Daily Ledger is active at a time.
 - If wrap-up was missed, the same required procedure remains available the next morning.
 - If wrap-up was completed, morning planning allows the prepared ledger to be adjusted normally.
+- A prepared future-dated ledger is clearly labeled and cannot be wrapped before its calendar date.
 - Optional preparation may be skipped without invalidating closure.
 
 ## Current Beta Decisions
 
 - On-time wrap-up creates the next calendar day's ledger; missed-day recovery creates the current day's ledger.
+- Standup presentation uses the next eligible workday after applying weekend and per-date Holiday, PTO, Day off, or Workday overrides.
+- Work and Personal remain available on non-working calendar-day ledgers.
 - All completed Work and pending Work selected as In progress or Next are represented exactly once in the editable standup draft; pending Work marked Do not include remains only on the next Work list.
 - Carry Forward preserves the task's current Work or Personal section and places it after existing items in that destination section.
 - Existing standup items remain attached to the ledger being closed and do not roll forward.
 - Standup items may be edited, reordered, or removed without changing their linked task or task history.
 - Standup removal currently includes a short Undo opportunity and remains a beta feature subject to retention review.
 
-Questions about configured workdays, reportable in-progress work, closed-ledger history, reopening, Weekly Radar, aged-item review, and unified interface architecture are maintained in [Stage Two Notes](./stage-two-notes.md).
+Questions about recurring account-level work schedules, external holiday imports, reportable in-progress work, reopening, Weekly Radar, aged-item review, and unified interface architecture are maintained in [Stage Two Notes](./stage-two-notes.md). Previous Standup access, closed-ledger history, and Week in Review are maintained in [History and Weekly Review Planning](./history-and-weekly-review-planning.md).

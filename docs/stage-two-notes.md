@@ -87,7 +87,7 @@ Trash should not expire automatically during beta. A later synchronized product 
 
 Permanent deletion must be a genuine option under the principle that users own their data. When a deleted task is referenced by a closed ledger, remove the canonical task's private content while retaining only the minimum structural historical fact needed to keep the ledger intelligible, without retaining its title or description. Any delay caused by backup retention must be disclosed, bounded, and included in the product's deletion policy.
 
-The current task model has an `ARCHIVED` status but no `archivedAt` timestamp. Add `archivedAt` and `deletedAt` when lifecycle and synchronization work begins; they are not required for the current JSON beta.
+The current beta exposes archived tasks in a recoverable Plan-page panel with Restore and permanent Delete. The task model still has no `archivedAt` timestamp. Add `archivedAt` and `deletedAt` when lifecycle and synchronization work begins; progress and velocity reporting must use explicit task outcomes rather than treating archival as completion.
 
 ### Verification Coverage
 
@@ -141,12 +141,17 @@ The current task model has an `ARCHIVED` status but no `archivedAt` timestamp. A
 
 ### Rollover, History, and Recovery
 
-- Decide whether “tomorrow” should support the next configured workday and weekend skipping rather than always using the next calendar day.
+- Extend the beta's per-date workday exceptions into account-level recurring schedules and optional regional or company holiday suggestions without silently changing calendar-day ledgers or hard due dates.
 - Add a usable closed-ledger history view.
 - Decide whether closed ledgers need a narrowly governed reopen capability and which edits remain safe after reopening.
 - Define recovery behavior for interrupted or partially failed rollover operations.
 - Evaluate whether Carry Forward should allow changing Work / Personal placement during wrap-up.
 - Preserve or deliberately merge task ordering when carried tasks join tasks already placed on the destination ledger.
+
+Previous Standup access, closed-ledger browsing, recovery, and Week in Review
+are specified in
+[History and Weekly Review Planning](./history-and-weekly-review-planning.md)
+rather than duplicated here.
 
 ### Morning and Optional Preparation
 
@@ -163,12 +168,16 @@ The current task model has an `ARCHIVED` status but no `archivedAt` timestamp. A
 - Evaluate the implemented Today / Plan / Help navigation and area-based planning views through mobile and desktop beta use.
 - Keep deterministic placement rules visibly distinct from assistant recommendations that require confirmation.
 
+The personal epic board and future Jira relationship are specified in
+[Project Management Planning](./project-management-planning.md) rather than
+duplicated here.
+
 ## Planning and Review Capabilities
 
 ### Weekly Radar
 
 - Add Weekly Radar as a manually curated view of canonical tasks rather than a duplicated list.
-- Allow tasks to remain on Weekly Radar while also appearing on a Daily Ledger, with a clear Today indicator.
+- Preserve independent Radar membership when a task is placed on a Daily Ledger, while hiding Today tasks from the active Radar shortlist.
 - Remove completed and canceled tasks from the active Radar view.
 - Explain why deterministic or recommended items surfaced.
 
@@ -211,12 +220,17 @@ Any external AI or service integration must continue to show what data will be t
 
 - Move from local JSON persistence to authenticated hosted storage when multi-device use becomes a real requirement.
 - Evaluate PostgreSQL, authentication, hosting, data export, privacy, and migration costs at that time.
-- Add an account Settings surface with a preferred wrap-up time and timezone. Migrate the beta's 6:00 PM device-local default to that profile preference once accounts exist.
-- Keep the in-app wrap-up prompt preference separate from notification delivery and permission settings.
+- Migrate local application preferences into an account profile when accounts
+  exist without changing their meaning or silently replacing per-device choices.
 - Support the same ledger across the MacBook, Linux desktop, and Android phone.
 - Define synchronization behavior before enabling offline editing.
 - Evaluate native or packaged desktop and mobile applications after the browser workflow is stable.
 - Consider multi-user support only if the product scope expands beyond the initial single user.
+
+The Settings information architecture, wrap-up prompt preference, display and
+schedule categories, and optional feature-module behavior are specified in
+[Application Settings Planning](./application-settings-planning.md) rather than
+duplicated here.
 
 ## Promotion Rule
 

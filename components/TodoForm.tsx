@@ -1,7 +1,7 @@
 // components/TodoForm.tsx
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { addTaskAction } from "@/lib/actions";
 
@@ -13,6 +13,7 @@ export default function TodoForm({
   const [title, setTitle] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [priority, setPriority] = useState<number | undefined>(undefined);
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   async function submit() {
     if (!title) return;
@@ -22,6 +23,7 @@ export default function TodoForm({
     setTitle("");
     setTargetDate("");
     setPriority(undefined);
+    titleInputRef.current?.focus();
   }
 
   return (
@@ -34,6 +36,7 @@ export default function TodoForm({
     >
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
         <input
+          ref={titleInputRef}
           className="min-w-0 flex-1 rounded-md border px-2 py-2 outline-none focus:border-blue-500"
           placeholder="Add New Item"
           value={title}

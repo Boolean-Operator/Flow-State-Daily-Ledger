@@ -158,7 +158,10 @@ The primary navigation now separates **Today**, **Plan**, and **Help**. Plan org
 - Planning-list and project counts describe open work only. Completed records leave the active backlog and remain available in a separate, collapsed Completed history section for review, reopening, or archival.
 - Projects are classified as Work, Personal, or Unclassified; existing projects remain Unclassified until the user deliberately categorizes them.
 - Moving a task to a planning list changes its area, while moving it to a classified project adopts that project's area.
+- Active tasks inside projects are ordered deterministically: overdue or today first, then user priority, then upcoming Target date, with existing order as the tie-breaker. System planning lists retain manual ordering.
 - Daily Ledger capture prioritizes speed: new Work and Personal tasks go to their corresponding standalone backlog and Today. Wrap Up reviews the outcome of unfinished tasks in both areas; pending Work separately chooses whether and how it appears in Standup.
+- Weekly Radar combines persistent manual membership with an explainable rule that surfaces active tasks targeted for the current Monday-through-Sunday week. Rule-surfaced tasks fall off when they leave the date window unless manually pinned. Dated Radar items sort by earliest date, while undated manual items retain manual ordering.
+- Plan includes a collapsed global Archived items panel for reviewing, restoring, or permanently deleting archived tasks. Archive retention remains distinct from completion and must not be treated as progress or velocity without an explicit completed outcome.
 
 Help provides an in-application FAQ focused first on correct Standup usage, presentation-only editing and removal, weekend behavior, planning lists, project movement, and local data ownership.
 
@@ -224,7 +227,7 @@ This model is an initial testing hypothesis. It should be simplified, changed, o
 
 ### Weekly Radar
 
-The Weekly Radar remains a candidate feature for surfacing Backburner tasks that should receive attention during the current week. It must be a generated view of canonical tasks, not a second list containing duplicated tasks. Its exact placement and interaction model are intentionally undecided and should be tested in the mobile-first prototype.
+The Weekly Radar surfaces Backburner and project tasks that should receive attention during the current week. It is a generated view of canonical tasks, not a second list containing duplicated tasks. The first mobile-first implementation places it prominently on the **Plan** page between the page introduction and Planning Lists so the shortlist remains visible without adding another top-level route.
 
 A task may become eligible for the Weekly Radar through several paths:
 
@@ -233,7 +236,7 @@ A task may become eligible for the Weekly Radar through several paths:
 3. It is the next actionable step in an active project.
 4. FSDL recommends it based on signals such as priority, age, previous deferrals, project state, or available context.
 
-Weekly Radar eligibility and Daily Ledger placement are separate decisions. A radar item may be intentionally pulled into today, while a future automation or assistant may propose daily placement.
+Weekly Radar eligibility and Daily Ledger placement are separate decisions. A Radar item may be intentionally pulled into Today; once placed there, it is hidden from the active Radar view while its independent membership is preserved.
 
 Deterministic rules and agentic recommendations must remain distinguishable in the UI. The system should show why an item surfaced, for example "Due Thursday," "Next project step," or "Suggested: high priority and waiting 18 days."
 

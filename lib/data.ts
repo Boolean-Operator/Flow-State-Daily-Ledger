@@ -1,15 +1,24 @@
 import { promises as fs } from "fs";
 import path from "path";
 import {
+  ArchivedTaskView,
+  AppSettings,
+  AppSettingsSchema,
   AvailableTaskView,
+  CalendarDayStatus,
+  CalendarException,
+  CalendarExceptionSchema,
+  CalendarExceptionKind,
   DataStore,
   DataStoreSchema,
+  DEFAULT_APP_SETTINGS,
   DailyLedger,
   DailyLedgerView,
   DailySection,
   INBOX_ID,
   PERSONAL_BACK_BURNER_ID,
   Project,
+  RadarEntry,
   StandupItem,
   StandupItemSchema,
   Task,
@@ -18,11 +27,29 @@ import {
   TaskUpdate,
   WrapUpDecision,
   WrapUpStandupDraftItem,
+  WeeklyRadarView,
   WORK_BACKLOG_ID,
 } from "./types";
-import { getRolloverDateKey } from "./dates";
+import {
+  getCalendarDayStatus as getCalendarDayStatusFromCalendar,
+  getNextWorkdayDateKey,
+  getRolloverDateKey,
+  getTodayDateKey,
+  isDateInWeek,
+} from "./dates";
 
 const DATA_PATH = path.join(process.cwd(), "dummy-data.json");
+
+function getCalendarExceptions(data: DataStore): CalendarException[] {
+  return data.calendarExceptions ?? [];
+}
+
+function getStandupPresentationDate(data: DataStore, item: StandupItem) {
+  if (item.presentationDate) return item.presentationDate;
+  return (
+    data.dailyLedgers.find((ledger) => ledger.id === item.ledgerId)?.date ?? null
+  );
+}
 
 const systemCollections: Array<{
   id: string;
@@ -53,34 +80,57 @@ function sortTasks(tasks: Task[]) {
   return [...tasks].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+function getTaskPlanningDate(task: Task) {
+  return task.hardDueDate ?? task.targetDate;
+}
+
+function sortProjectTasks(tasks: Task[], today = getTodayDateKey()) {
+  return [...tasks].sort((a, b) => {
+    const aActive = isActiveTask(a);
+    const bActive = isActiveTask(b);
+    if (aActive !== bActive) return aActive ? -1 : 1;
+    if (!aActive) return a.sortOrder - b.sortOrder;
+
+    const aDate = getTaskPlanningDate(a);
+    const bDate = getTaskPlanningDate(b);
+    const aDueNow = aDate !== null && aDate <= today;
+    const bDueNow = bDate !== null && bDate <= today;
+
+    return (
+      Number(bDueNow) - Number(aDueNow) ||
+      (a.priority ?? 99) - (b.priority ?? 99) ||
+      (aDate ?? "9999-12-31").localeCompare(bDate ?? "9999-12-31") ||
+      a.sortOrder - b.sortOrder
+    );
+  });
+}
+
 function isVisibleCollectionTask(task: Task) {
   return task.status !== "ARCHIVED";
 }
 
-function getActiveDailyTaskIds(data: DataStore) {
-  const openLedgerIds = new Set(
-    data.dailyLedgers
-      .filter((ledger) => ledger.status === "OPEN")
-      .map((ledger) => ledger.id),
-  );
-  return new Set(
-    data.dailyLedgerEntries
-      .filter((entry) => openLedgerIds.has(entry.ledgerId))
-      .map((entry) => entry.taskId),
-  );
+function isActiveTask(task: Task) {
+  return task.status === "OPEN" || task.status === "IN_PROGRESS";
+}
+
+function removeActiveRadarEntriesForTask(
+  data: DataStore,
+  taskId: string,
+  removedAt = new Date().toISOString(),
+) {
+  for (const entry of data.radarEntries) {
+    if (entry.taskId === taskId && entry.status === "ACTIVE") {
+      entry.status = "REMOVED";
+      entry.removedAt = removedAt;
+    }
+  }
 }
 
 function getCollectionTasks(data: DataStore, collectionId: string) {
-  const systemCollection = getSystemCollection(collectionId);
-  const activeDailyTaskIds = systemCollection
-    ? getActiveDailyTaskIds(data)
-    : new Set<string>();
-
   return data.tasks.filter(
     (task) =>
       taskBelongsToCollection(task, collectionId) &&
-      isVisibleCollectionTask(task) &&
-      !activeDailyTaskIds.has(task.id),
+      isVisibleCollectionTask(task),
   );
 }
 
@@ -104,6 +154,87 @@ export async function writeData(data: DataStore): Promise<void> {
   await fs.rename(temporaryPath, DATA_PATH);
 }
 
+export async function getAppSettings(): Promise<AppSettings> {
+  const data = await readData();
+  return AppSettingsSchema.parse(data.settings ?? DEFAULT_APP_SETTINGS);
+}
+
+export async function updateAppSettings(settings: unknown): Promise<AppSettings> {
+  const validated = AppSettingsSchema.parse(settings);
+  const data = await readData();
+  data.settings = validated;
+  await writeData(data);
+  return validated;
+}
+
+export async function getCalendarDay(
+  date: string,
+): Promise<CalendarDayStatus> {
+  const data = await readData();
+  return getCalendarDayStatusFromCalendar(date, getCalendarExceptions(data));
+}
+
+export async function getCalendarSchedule(): Promise<CalendarException[]> {
+  const data = await readData();
+  return getCalendarExceptions(data);
+}
+
+export async function setCalendarException(
+  date: string,
+  kind: CalendarExceptionKind,
+  label: string | null,
+): Promise<CalendarDayStatus> {
+  const data = await readData();
+  const exceptions = getCalendarExceptions(data);
+  const existing = exceptions.find((candidate) => candidate.date === date);
+  const exception = CalendarExceptionSchema.parse({
+    date,
+    kind,
+    label: label?.trim() || null,
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  });
+
+  data.calendarExceptions = [
+    ...exceptions.filter((candidate) => candidate.date !== date),
+    exception,
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
+  if (kind !== "WORKDAY") {
+    const movingItems = data.standupItems
+      .filter((item) => getStandupPresentationDate(data, item) === date)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const nextPresentationDate = getNextWorkdayDateKey(
+      date,
+      data.calendarExceptions,
+    );
+    let nextSortOrder = data.standupItems.filter(
+      (item) =>
+        !movingItems.some((movingItem) => movingItem.id === item.id) &&
+        getStandupPresentationDate(data, item) === nextPresentationDate,
+    ).length;
+
+    for (const item of movingItems) {
+      item.presentationDate = nextPresentationDate;
+      item.sortOrder = nextSortOrder;
+      nextSortOrder += 1;
+    }
+  }
+
+  await writeData(data);
+  return getCalendarDayStatusFromCalendar(date, data.calendarExceptions);
+}
+
+export async function clearCalendarException(
+  date: string,
+): Promise<CalendarDayStatus> {
+  const data = await readData();
+  data.calendarExceptions = getCalendarExceptions(data).filter(
+    (candidate) => candidate.date !== date,
+  );
+  await writeData(data);
+  return getCalendarDayStatusFromCalendar(date, data.calendarExceptions);
+}
+
 export async function getTaskCollections(): Promise<TaskCollection[]> {
   const data = await readData();
   const planningLists = systemCollections.map<TaskCollection>((collection) => ({
@@ -119,7 +250,7 @@ export async function getTaskCollections(): Promise<TaskCollection[]> {
       id: project.id,
       title: project.title,
       area: project.area,
-      tasks: sortTasks(
+      tasks: sortProjectTasks(
         data.tasks.filter(
           (task) =>
             task.projectId === project.id && isVisibleCollectionTask(task),
@@ -154,7 +285,7 @@ export async function getTaskCollectionById(
     id: project.id,
     title: project.title,
     area: project.area,
-    tasks: sortTasks(
+    tasks: sortProjectTasks(
       data.tasks.filter(
         (task) => task.projectId === project.id && isVisibleCollectionTask(task),
       ),
@@ -168,6 +299,296 @@ export async function getActiveProjects(): Promise<Project[]> {
   return data.projects
     .filter((project) => project.status === "ACTIVE")
     .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export async function getArchivedTasks(): Promise<ArchivedTaskView[]> {
+  const data = await readData();
+  const projectTitles = new Map(
+    data.projects.map((project) => [project.id, project.title]),
+  );
+
+  return data.tasks
+    .filter((task) => task.status === "ARCHIVED")
+    .map((task) => {
+      const systemCollection = systemCollections.find(
+        (collection) => collection.area === task.area,
+      );
+      return {
+        task,
+        collectionId:
+          task.projectId ?? systemCollection?.id ?? INBOX_ID,
+        collectionTitle: task.projectId
+          ? projectTitles.get(task.projectId) ?? "Archived project"
+          : systemCollection?.title ?? "Inbox",
+        restoresAs: task.completedAt
+          ? ("COMPLETED" as const)
+          : task.canceledAt
+            ? ("CANCELED" as const)
+            : ("OPEN" as const),
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.collectionTitle.localeCompare(b.collectionTitle) ||
+        a.task.title.localeCompare(b.task.title),
+    );
+}
+
+async function buildWeeklyRadar(
+  includeTodayPlacements: boolean,
+): Promise<WeeklyRadarView> {
+  const data = await readData();
+  const taskById = new Map(data.tasks.map((task) => [task.id, task]));
+  const projectTitles = new Map(
+    data.projects.map((project) => [project.id, project.title]),
+  );
+  const activeLedger = data.dailyLedgers
+    .filter((ledger) => ledger.status === "OPEN")
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt),
+    )[0];
+  const todaySections = new Map(
+    data.dailyLedgerEntries
+      .filter((entry) => entry.ledgerId === activeLedger?.id)
+      .map((entry) => [entry.taskId, entry.section]),
+  );
+
+  const manualEntries = data.radarEntries
+    .filter(
+      (entry) =>
+        entry.radar === "WEEKLY" &&
+        entry.status === "ACTIVE" &&
+        entry.source === "USER",
+    )
+    .sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder || a.addedAt.localeCompare(b.addedAt),
+    );
+  const manuallyAddedTaskIds = new Set(
+    manualEntries.map((entry) => entry.taskId),
+  );
+  const manualItems = manualEntries.flatMap((entry) => {
+    const task = taskById.get(entry.taskId);
+    if (!task || !isActiveTask(task)) return [];
+    return [
+      {
+        entry,
+        task,
+        projectTitle: task.projectId
+          ? projectTitles.get(task.projectId) ?? null
+          : null,
+        todaySection: todaySections.get(task.id) ?? null,
+        isDueThisWeek: isDateInWeek(getTaskPlanningDate(task)),
+        isManuallyAdded: true,
+      },
+    ];
+  });
+  const automaticItems = sortProjectTasks(
+    data.tasks.filter(
+      (task) =>
+        isActiveTask(task) &&
+        !manuallyAddedTaskIds.has(task.id) &&
+        isDateInWeek(getTaskPlanningDate(task)),
+    ),
+  ).map((task, index) => ({
+    entry: {
+      id: `weekly-rule:${task.id}`,
+      taskId: task.id,
+      radar: "WEEKLY" as const,
+      status: "ACTIVE" as const,
+      source: "RULE" as const,
+      sortOrder: manualItems.length + index,
+      addedAt: `${getTaskPlanningDate(task)}T12:00:00.000Z`,
+      removedAt: null,
+    },
+    task,
+    projectTitle: task.projectId
+      ? projectTitles.get(task.projectId) ?? null
+      : null,
+    todaySection: todaySections.get(task.id) ?? null,
+    isDueThisWeek: true,
+    isManuallyAdded: false,
+  }));
+  const items = [...manualItems, ...automaticItems]
+    .filter((item) => includeTodayPlacements || item.todaySection === null)
+    .sort((a, b) => {
+      const aDate = getTaskPlanningDate(a.task);
+      const bDate = getTaskPlanningDate(b.task);
+      if (aDate && bDate) {
+        return (
+          aDate.localeCompare(bDate) ||
+          (a.task.priority ?? 99) - (b.task.priority ?? 99) ||
+          a.entry.sortOrder - b.entry.sortOrder
+        );
+      }
+      if (aDate) return -1;
+      if (bDate) return 1;
+      return a.entry.sortOrder - b.entry.sortOrder;
+    });
+
+  return { items, activeLedgerDate: activeLedger?.date ?? null };
+}
+
+export async function getWeeklyRadar(): Promise<WeeklyRadarView> {
+  return buildWeeklyRadar(false);
+}
+
+export async function getWeeklyRadarMembershipView(): Promise<WeeklyRadarView> {
+  return buildWeeklyRadar(true);
+}
+
+export async function getActiveWeeklyRadarTaskIds(): Promise<string[]> {
+  const radar = await getWeeklyRadarMembershipView();
+  return radar.items.map((item) => item.task.id);
+}
+
+export async function addTaskToWeeklyRadar(taskId: string): Promise<RadarEntry> {
+  const data = await readData();
+  const task = data.tasks.find((candidate) => candidate.id === taskId);
+  if (!task) throw new Error("Task not found");
+  if (!isActiveTask(task)) {
+    throw new Error("Only active tasks can be added to Weekly Radar");
+  }
+
+  const existing = data.radarEntries.find(
+    (entry) =>
+      entry.taskId === taskId &&
+      entry.radar === "WEEKLY" &&
+      entry.status === "ACTIVE" &&
+      entry.source === "USER",
+  );
+  if (existing) return existing;
+
+  const activeEntries = data.radarEntries.filter(
+    (entry) =>
+      entry.radar === "WEEKLY" &&
+      entry.status === "ACTIVE" &&
+      entry.source === "USER",
+  );
+  const entry: RadarEntry = {
+    id: crypto.randomUUID(),
+    taskId,
+    radar: "WEEKLY",
+    status: "ACTIVE",
+    source: "USER",
+    sortOrder:
+      activeEntries.length === 0
+        ? 0
+        : Math.max(...activeEntries.map((candidate) => candidate.sortOrder)) + 1,
+    addedAt: new Date().toISOString(),
+    removedAt: null,
+  };
+  data.radarEntries.push(entry);
+  await writeData(data);
+  return entry;
+}
+
+export async function removeTaskFromWeeklyRadar(taskId: string) {
+  const data = await readData();
+  const task = data.tasks.find((candidate) => candidate.id === taskId);
+  if (!task) throw new Error("Task not found");
+
+  const entry = data.radarEntries.find(
+    (candidate) =>
+      candidate.taskId === taskId &&
+      candidate.radar === "WEEKLY" &&
+      candidate.status === "ACTIVE" &&
+      candidate.source === "USER",
+  );
+  if (!entry) return;
+
+  entry.status = "REMOVED";
+  entry.removedAt = new Date().toISOString();
+  await writeData(data);
+}
+
+export async function reorderWeeklyRadar(entryIds: string[]) {
+  const data = await readData();
+  const activeTaskIds = new Set(
+    data.tasks.filter(isActiveTask).map((task) => task.id),
+  );
+  const activeEntryIds = data.radarEntries
+    .filter(
+      (entry) =>
+        entry.radar === "WEEKLY" &&
+        entry.status === "ACTIVE" &&
+        entry.source === "USER" &&
+        activeTaskIds.has(entry.taskId),
+    )
+    .map((entry) => entry.id);
+
+  if (
+    entryIds.length !== activeEntryIds.length ||
+    new Set(entryIds).size !== entryIds.length ||
+    !entryIds.every((id) => activeEntryIds.includes(id))
+  ) {
+    throw new Error("Reorder request does not match Weekly Radar");
+  }
+
+  entryIds.forEach((id, sortOrder) => {
+    const entry = data.radarEntries.find((candidate) => candidate.id === id);
+    if (entry) entry.sortOrder = sortOrder;
+  });
+  await writeData(data);
+}
+
+export async function addWeeklyRadarTaskToActiveLedger(
+  taskId: string,
+  section: DailySection,
+) {
+  if (section !== "WORK" && section !== "PERSONAL") {
+    throw new Error("Choose Work or Personal for the Daily Ledger");
+  }
+  const data = await readData();
+  const task = data.tasks.find((candidate) => candidate.id === taskId);
+  if (!task) throw new Error("Task not found");
+  if (!isActiveTask(task)) {
+    throw new Error("Only active tasks can be added to the Daily Ledger");
+  }
+  const hasActiveRadarEntry = data.radarEntries.some(
+    (entry) =>
+      entry.taskId === taskId &&
+      entry.radar === "WEEKLY" &&
+      entry.status === "ACTIVE" &&
+      entry.source === "USER",
+  );
+  if (
+    !hasActiveRadarEntry &&
+    !isDateInWeek(getTaskPlanningDate(task))
+  ) {
+    throw new Error("Task is not on Weekly Radar");
+  }
+
+  const ledger = data.dailyLedgers
+    .filter((candidate) => candidate.status === "OPEN")
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt),
+    )[0];
+  if (!ledger) throw new Error("Open Today before adding a Radar task");
+
+  const existingEntry = data.dailyLedgerEntries.find(
+    (entry) => entry.ledgerId === ledger.id && entry.taskId === taskId,
+  );
+  if (existingEntry) return existingEntry;
+
+  const sortOrder = data.dailyLedgerEntries.filter(
+    (entry) => entry.ledgerId === ledger.id && entry.section === section,
+  ).length;
+  task.area = section;
+  const entry = {
+    id: crypto.randomUUID(),
+    ledgerId: ledger.id,
+    taskId,
+    section,
+    sortOrder,
+    outcome: "OPEN" as const,
+    createdAt: new Date().toISOString(),
+  };
+  data.dailyLedgerEntries.push(entry);
+  await writeData(data);
+  return entry;
 }
 
 export async function createProject(
@@ -348,6 +769,14 @@ export async function updateTask(taskId: string, updates: TaskUpdate) {
     task.canceledAt = null;
   }
 
+  if (
+    task.status === "COMPLETED" ||
+    task.status === "CANCELED" ||
+    task.status === "ARCHIVED"
+  ) {
+    removeActiveRadarEntriesForTask(data, task.id);
+  }
+
   await writeData(data);
   return task;
 }
@@ -459,7 +888,10 @@ export async function archiveTasks(taskIds: string[]) {
   const selectedIds = new Set(uniqueTaskIds);
 
   for (const task of data.tasks) {
-    if (selectedIds.has(task.id)) task.status = "ARCHIVED";
+    if (selectedIds.has(task.id)) {
+      task.status = "ARCHIVED";
+      removeActiveRadarEntriesForTask(data, task.id);
+    }
   }
 
   await writeData(data);
@@ -555,7 +987,9 @@ function buildDailyLedgerView(
   return {
     ledger,
     standupItems: data.standupItems
-      .filter((item) => item.ledgerId === ledger.id)
+      .filter(
+        (item) => getStandupPresentationDate(data, item) === ledger.date,
+      )
       .sort((a, b) => a.sortOrder - b.sortOrder),
     work: entries
       .filter((item) => item.entry.section === "WORK")
@@ -609,6 +1043,9 @@ export async function wrapUpDailyLedger(
   const ledger = data.dailyLedgers.find((candidate) => candidate.id === ledgerId);
   if (!ledger) throw new Error("Daily ledger not found");
   if (ledger.status === "CLOSED") return;
+  if (ledger.date > currentDate) {
+    throw new Error("A future Daily Ledger cannot be wrapped up before its date");
+  }
 
   const ledgerEntries = data.dailyLedgerEntries.filter(
     (entry) => entry.ledgerId === ledgerId,
@@ -657,6 +1094,11 @@ export async function wrapUpDailyLedger(
   }
 
   const nextDate = getRolloverDateKey(ledger.date, currentDate);
+  const standupPresentationDate = getNextWorkdayDateKey(
+    nextDate,
+    getCalendarExceptions(data),
+    true,
+  );
   const existingNextLedger = data.dailyLedgers.find(
     (candidate) => candidate.date === nextDate,
   );
@@ -676,6 +1118,7 @@ export async function wrapUpDailyLedger(
       task.status = "COMPLETED";
       task.completedAt = now;
       task.canceledAt = null;
+      removeActiveRadarEntriesForTask(data, task.id, now);
     } else if (disposition === "MOVE") {
       entry.outcome = "MOVED";
       if (task.status !== "IN_PROGRESS") task.status = "OPEN";
@@ -715,16 +1158,13 @@ export async function wrapUpDailyLedger(
       task.status = "CANCELED";
       task.completedAt = null;
       task.canceledAt = now;
+      removeActiveRadarEntriesForTask(data, task.id, now);
     }
   }
 
-  const existingStandupTaskIds = new Set(
-    data.standupItems
-      .filter((item) => item.ledgerId === nextLedger.id)
-      .flatMap((item) => item.sourceTaskIds ?? (item.taskId ? [item.taskId] : [])),
-  );
   let nextStandupOrder = data.standupItems.filter(
-    (item) => item.ledgerId === nextLedger.id,
+    (item) =>
+      getStandupPresentationDate(data, item) === standupPresentationDate,
   ).length;
 
   const standupCandidateTaskIds = ledgerEntries
@@ -739,7 +1179,6 @@ export async function wrapUpDailyLedger(
                 "NEXT"))),
     )
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .filter((entry) => !existingStandupTaskIds.has(entry.taskId))
     .map((entry) => entry.taskId);
   const submittedSourceTaskIds = standupDraft.flatMap(
     (item) => item.sourceTaskIds,
@@ -768,6 +1207,7 @@ export async function wrapUpDailyLedger(
           ? draftItem.sourceTaskIds[0]
           : null,
       sourceTaskIds: draftItem.sourceTaskIds,
+      presentationDate: standupPresentationDate,
       summary: draftItem.summary.trim(),
       detail: draftItem.detail?.trim() || null,
       sortOrder: nextStandupOrder,
@@ -932,6 +1372,7 @@ export async function setDailyTaskCompleted(
   task.status = completed ? "COMPLETED" : "OPEN";
   task.completedAt = completed ? new Date().toISOString() : null;
   task.canceledAt = null;
+  if (completed) removeActiveRadarEntriesForTask(data, task.id);
   await writeData(data);
 }
 
@@ -1018,10 +1459,12 @@ export async function addStandupItem(ledgerId: string, content: string) {
     id: crypto.randomUUID(),
     ledgerId,
     taskId: null,
+    presentationDate: ledger.date,
     summary: normalizedContent,
     detail: null,
-    sortOrder: data.standupItems.filter((item) => item.ledgerId === ledgerId)
-      .length,
+    sortOrder: data.standupItems.filter(
+      (item) => getStandupPresentationDate(data, item) === ledger.date,
+    ).length,
     createdAt: new Date().toISOString(),
   });
   await writeData(data);
@@ -1032,8 +1475,9 @@ export async function updateStandupItem(itemId: string, content: string) {
   const item = data.standupItems.find((candidate) => candidate.id === itemId);
   const normalizedContent = content.trim();
   if (!item) throw new Error("Standup item not found");
+  const presentationDate = getStandupPresentationDate(data, item);
   const ledger = data.dailyLedgers.find(
-    (candidate) => candidate.id === item.ledgerId,
+    (candidate) => candidate.date === presentationDate,
   );
   if (!ledger) throw new Error("Daily ledger not found");
   if (ledger.status !== "OPEN") throw new Error("Daily ledger is closed");
@@ -1054,7 +1498,9 @@ export async function reorderStandupItems(
   if (ledger.status !== "OPEN") throw new Error("Daily ledger is closed");
 
   const ledgerItemIds = data.standupItems
-    .filter((item) => item.ledgerId === ledgerId)
+    .filter(
+      (item) => getStandupPresentationDate(data, item) === ledger.date,
+    )
     .map((item) => item.id);
   const requestedItemIds = new Set(itemIds);
   if (
@@ -1076,8 +1522,9 @@ export async function deleteStandupItem(itemId: string): Promise<StandupItem> {
   const data = await readData();
   const item = data.standupItems.find((candidate) => candidate.id === itemId);
   if (!item) throw new Error("Standup item not found");
+  const presentationDate = getStandupPresentationDate(data, item);
   const ledger = data.dailyLedgers.find(
-    (candidate) => candidate.id === item.ledgerId,
+    (candidate) => candidate.date === presentationDate,
   );
   if (!ledger) throw new Error("Daily ledger not found");
   if (ledger.status !== "OPEN") throw new Error("Daily ledger is closed");
@@ -1088,7 +1535,7 @@ export async function deleteStandupItem(itemId: string): Promise<StandupItem> {
   data.standupItems = nextItems;
   for (const remainingItem of data.standupItems) {
     if (
-      remainingItem.ledgerId === item.ledgerId &&
+      getStandupPresentationDate(data, remainingItem) === presentationDate &&
       remainingItem.sortOrder > item.sortOrder
     ) {
       remainingItem.sortOrder -= 1;
@@ -1108,8 +1555,9 @@ export async function restoreStandupItem(
   );
   if (existing) return existing;
 
+  const presentationDate = getStandupPresentationDate(data, item);
   const ledger = data.dailyLedgers.find(
-    (dailyLedger) => dailyLedger.id === item.ledgerId,
+    (dailyLedger) => dailyLedger.date === presentationDate,
   );
   if (!ledger) throw new Error("Daily ledger not found");
   if (ledger.status !== "OPEN") throw new Error("Daily ledger is closed");
@@ -1121,7 +1569,8 @@ export async function restoreStandupItem(
   }
 
   const ledgerItems = data.standupItems.filter(
-    (standupItem) => standupItem.ledgerId === item.ledgerId,
+    (standupItem) =>
+      getStandupPresentationDate(data, standupItem) === presentationDate,
   );
   const restoredSortOrder = Math.min(item.sortOrder, ledgerItems.length);
   for (const existingItem of ledgerItems) {

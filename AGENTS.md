@@ -22,6 +22,12 @@ a local-first beta backed by validated JSON data.
   principles.
 - `docs/wrap-up-day-planning.md` owns the detailed daily wrap-up, rollover,
   standup, morning-recovery, and related planning behavior.
+- `docs/project-management-planning.md` owns the personal epic and story board,
+  morning project review, and future Jira-integration behavior.
+- `docs/history-and-weekly-review-planning.md` owns previous Standup access,
+  closed-ledger review, and week-in-review behavior.
+- `docs/application-settings-planning.md` owns display, calendar and schedule,
+  feature-module, and future account preference behavior.
 - `docs/stage-two-notes.md` owns deferred beta improvements and future-stage
   candidates.
 - `docs/starter-data-review.md` is historical import and transcription context,

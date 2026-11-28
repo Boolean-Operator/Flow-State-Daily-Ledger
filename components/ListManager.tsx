@@ -10,6 +10,7 @@ import {
   updateProjectTitleAction,
 } from "@/lib/actions";
 import { Button } from "./ui/button";
+import ConfirmDialog from "./ui/confirm-dialog";
 
 const areaLabels: Record<TaskArea, string> = {
   WORK: "Work",
@@ -52,6 +53,10 @@ export default function ListManager({
   const [newArea, setNewArea] = useState<TaskArea>("PERSONAL");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
+  const [areaChangeCandidate, setAreaChangeCandidate] = useState<{
+    collection: TaskCollection;
+    area: TaskArea;
+  } | null>(null);
 
   const planningLists = initialCollections.filter(
     (collection) => collection.isSystem,
@@ -77,23 +82,23 @@ export default function ListManager({
     area: TaskArea,
   ) {
     if (area !== "UNCLASSIFIED") {
-      const confirmed = window.confirm(
-        `Classify “${collection.title}” as ${areaLabels[area]}? Its tasks will use the same area.`,
-      );
-      if (!confirmed) return;
+      setAreaChangeCandidate({ collection, area });
+      return;
     }
+    await updateProjectAreaAction(collection.id, area);
+  }
+
+  async function confirmAreaChange() {
+    if (!areaChangeCandidate) return;
+    const { collection, area } = areaChangeCandidate;
+    setAreaChangeCandidate(null);
     await updateProjectAreaAction(collection.id, area);
   }
 
   return (
     <section className="space-y-8">
       <section className="space-y-3">
-        <div className="px-1">
-          <h2 className="font-bold text-slate-950">Planning lists</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Standalone tasks are organized by Work, Personal, or Inbox.
-          </p>
-        </div>
+        <h2 className="px-1 font-bold text-slate-950">Planning lists</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {planningLists.map((collection) => (
             <CollectionLink key={collection.id} collection={collection} />
@@ -102,12 +107,7 @@ export default function ListManager({
       </section>
 
       <section className="space-y-4">
-        <div className="px-1">
-          <h2 className="font-bold text-slate-950">Projects</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Project classification controls where its tasks appear in planning.
-          </p>
-        </div>
+        <h2 className="px-1 font-bold text-slate-950">Projects</h2>
 
         <div className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
           <input
@@ -236,6 +236,22 @@ export default function ListManager({
           );
         })}
       </section>
+
+      <ConfirmDialog
+        open={areaChangeCandidate !== null}
+        title={`Classify as ${
+          areaChangeCandidate ? areaLabels[areaChangeCandidate.area] : "area"
+        }?`}
+        description={
+          areaChangeCandidate
+            ? `“${areaChangeCandidate.collection.title}” and all of its tasks will use the ${areaLabels[areaChangeCandidate.area]} area.`
+            : "The project and its tasks will use the selected area."
+        }
+        confirmLabel="Apply classification"
+        confirmTone="default"
+        onCancel={() => setAreaChangeCandidate(null)}
+        onConfirm={confirmAreaChange}
+      />
     </section>
   );
 }
